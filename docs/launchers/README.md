@@ -4,6 +4,8 @@ Ready-to-use, pure-ASCII `.bat` launchers for the root of a LarpCity `Larp\` run
 
 Each launcher pairs the right input mode (`LARP_CONTROLS`) with matching on-screen button prompts (`LARP_PROMPTS`) and writes timestamped logs under `logs\`. When the game ends with a code other than `0`, the play launchers run `bin\larp.exe zip-logs` and print the path of the zip to attach to a report. The console window of each play launcher is titled `LarpCity - Series S/X (...)`; folder, file and `LARP_*` variable names are unchanged.
 
+> **macOS:** use [`macos/larp-mac.sh`](macos/larp-mac.sh) instead of these `.bat` files; see [docs/macos.md](../macos.md).
+
 ## Quick Usage
 
 Copy the `.bat` files from this folder into the root of your `Larp\` folder, then:

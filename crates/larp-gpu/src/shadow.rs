@@ -254,8 +254,32 @@ pub(crate) static MERGE_SETTLES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 
 /// the first room's walls were drawn in every run.
 const CARD_LEAST: u64 = 1 << 20;
 /// The most bytes of copies in the card's memory (their "before" twins not
-/// counted: a copy shaders write takes its size twice).
+/// counted: a copy shaders write takes its size twice), unless
+/// `LARP_CARD_COPIES_MB` names another ceiling ([`card_most`]).
 const CARD_MOST: u64 = 1024 << 20;
+
+/// The ceiling of copies in the card's memory for this run: `CARD_MOST`, or
+/// `LARP_CARD_COPIES_MB` (`0`: none; every copy then stays in the PC's
+/// memory alone, the path a copy takes anyway when the card's budget has no
+/// room). On a host whose card and CPU share one memory (Apple Silicon under
+/// Wine) a card side is a second copy of the same bytes in the same RAM, so
+/// the macOS presets lower it (`apps/larp` `mac.rs`).
+fn card_most() -> u64 {
+    static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        let most = card_most_from(std::env::var("LARP_CARD_COPIES_MB").ok().as_deref());
+        if most != CARD_MOST {
+            tracing::info!(mb = most >> 20, "copies in the card's memory: at most this many MB (LARP_CARD_COPIES_MB)");
+        }
+        most
+    })
+}
+
+/// [`card_most`] from the variable's text: whole MB, up to 1 TiB; anything
+/// else (unset, blank, not a number) is the default.
+fn card_most_from(value: Option<&str>) -> u64 {
+    value.and_then(|v| v.trim().parse::<u64>().ok()).map_or(CARD_MOST, |mb| mb.min(1 << 20) << 20)
+}
 
 /// Bytes alive of copies' card sides, and of their "before" twins.
 static CARD_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -293,8 +317,8 @@ pub(crate) fn card_hash_bytes(size: u64) -> u64 {
 /// and below 1 GiB (the compare counts in 32 bits), and the
 /// host has what it takes (`Host::card_ready`).
 fn card_for(size: u64) -> Option<ID3D12Resource> {
-    let (least, most) = (CARD_LEAST, CARD_MOST);
-    if size < least || size >= 1 << 30 {
+    let (least, most) = (CARD_LEAST, card_most());
+    if most == 0 || size < least || size >= 1 << 30 {
         return None;
     }
     let host = host()?;
@@ -5370,5 +5394,21 @@ mod grid_start_tests {
     #[test]
     fn no_element_no_grid() {
         assert_eq!(grid_start(100, 0, LEAD), None);
+    }
+}
+
+#[cfg(test)]
+mod card_most_tests {
+    use super::{CARD_MOST, card_most_from};
+
+    #[test]
+    fn the_card_copies_ceiling_is_whole_megabytes_with_the_default_otherwise() {
+        assert_eq!(card_most_from(None), CARD_MOST);
+        assert_eq!(card_most_from(Some("")), CARD_MOST);
+        assert_eq!(card_most_from(Some("lots")), CARD_MOST);
+        assert_eq!(card_most_from(Some("-1")), CARD_MOST);
+        assert_eq!(card_most_from(Some("0")), 0);
+        assert_eq!(card_most_from(Some(" 256 ")), 256 << 20);
+        assert_eq!(card_most_from(Some("99999999")), (1 << 20) << 20);
     }
 }

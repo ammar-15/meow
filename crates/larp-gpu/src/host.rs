@@ -2538,6 +2538,7 @@ pub(crate) fn host() -> Option<&'static Host> {
         Ok(host) => {
             require_shader_caps(&host.device);
             require_ray_queries(&host.device);
+            log_memory_architecture(&host.device);
             Some(host)
         }
         Err(e) => {
@@ -2840,6 +2841,32 @@ pub(crate) fn raytracing_tier(device: &ID3D12Device) -> Option<i32> {
         device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, (&raw mut options).cast(), size_of_val(&options) as u32)
     };
     asked.is_ok().then_some(options.RaytracingTier.0)
+}
+
+/// Says in the log whether the host device's memory is the CPU's own
+/// (`D3D12_FEATURE_ARCHITECTURE1`): UMA on integrated GPUs and Apple
+/// Silicon (under Wine, through its D3D12 translation), where a copy "in
+/// the card's memory" lies in the same RAM as the title's bytes and only
+/// adds to what the process holds (`LARP_CARD_COPIES_MB`).
+fn log_memory_architecture(device: &ID3D12Device) {
+    let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1 { NodeIndex: 0, ..Default::default() };
+    // SAFETY: a plain query into a struct of its size.
+    let asked = unsafe {
+        device.CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, (&raw mut arch).cast(), size_of_val(&arch) as u32)
+    };
+    match asked {
+        Ok(()) => tracing::info!(
+            uma = arch.UMA.as_bool(),
+            cache_coherent = arch.CacheCoherentUMA.as_bool(),
+            "host device: memory architecture{}",
+            if arch.UMA.as_bool() {
+                " (unified: the card's memory is the PC's; LARP_CARD_COPIES_MB=0 keeps one host copy of title buffers)"
+            } else {
+                ""
+            }
+        ),
+        Err(e) => tracing::info!(error = %e, "host device: memory architecture not reported"),
+    }
 }
 
 /// A ray-tracing tier as it is written, `1.1` for 11.
