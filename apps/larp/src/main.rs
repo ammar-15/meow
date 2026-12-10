@@ -13,6 +13,7 @@ mod hooks;
 mod host_name;
 mod hud_virtual;
 mod inspect;
+mod mac;
 mod mips;
 mod mods;
 #[cfg(windows)]
@@ -286,6 +287,8 @@ fn main() -> Result<()> {
             // The start options chosen in the settings menu, where the
             // environment and the command line leave them.
             let (stream_budget, card_budget) = run::menu_choices(&exe, stream_budget, card_budget);
+            // On a Mac (under Wine), the preset for its memory where nothing else chose.
+            let (stream_budget, card_budget) = mac::apply(&exe, stream_budget, card_budget);
             if let Some(host) = host {
                 advisor::check(read.and_then(|(mb, same_profile)| same_profile.then_some(mb)));
                 mods::load_all(host);

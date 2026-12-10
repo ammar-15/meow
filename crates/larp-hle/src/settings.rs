@@ -495,6 +495,42 @@ pub fn menu_value(settings: &Path, key: &str) -> Option<String> {
     menu_values(settings).remove(key)
 }
 
+/// The value the settings file at `settings` chooses for the title's option
+/// `key`, as [`load`] reads it (the last line for the key with a value the
+/// option takes; `default` chooses nothing), if any: where a default from
+/// elsewhere (`larp run`'s macOS presets) must not go over a choice made in
+/// the file or the menu.
+pub fn title_value(settings: &Path, key: &str) -> Option<String> {
+    title_value_in(&read_text(settings).ok()?, key)
+}
+
+fn title_value_in(text: &str, key: &str) -> Option<String> {
+    let def = SETTINGS.iter().find(|s| s.key == key)?;
+    let file = file::File::parse(text);
+    let mut chosen = None;
+    for e in file.entries().filter(|e| e.key == key) {
+        if let Some(pick) = parse(def, e.value) {
+            chosen = pick.map(|_| e.value.trim().to_owned());
+        }
+    }
+    chosen
+}
+
+#[cfg(test)]
+mod title_value_tests {
+    use super::title_value_in;
+
+    #[test]
+    fn a_default_or_unknown_value_chooses_nothing_and_the_last_line_wins() {
+        assert_eq!(title_value_in("[picture]\nresolution = default\n", "resolution"), None);
+        assert_eq!(title_value_in("resolution = 1280x720\n", "resolution"), Some("1280x720".to_owned()));
+        assert_eq!(title_value_in("resolution = 1280x720\nresolution = default\n", "resolution"), None);
+        assert_eq!(title_value_in("resolution = 1280x720\nresolution = huge\n", "resolution"), Some("1280x720".to_owned()));
+        assert_eq!(title_value_in("frame_rate = 30\n", "resolution"), None);
+        assert_eq!(title_value_in("frame_rate = 30\n", "no_such_option"), None);
+    }
+}
+
 /// The settings file's keys that are the layer's own and no option of the
 /// menu: `larp run` reads them before the title starts ([`layer_value`]).
 pub const LAYER_KEYS: &[&str] = &["pipeline_cache_dir", "keep_graphics_pipelines"];
